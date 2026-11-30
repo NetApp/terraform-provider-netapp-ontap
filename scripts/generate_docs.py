@@ -152,6 +152,8 @@ CATEGORIES = {
         "storage_snapshot_policy_resource.md",
         "storage_volume_data_source.md",
         "storage_volumes_data_source.md",
+        "storage_volume_file_clone_resource.md",
+        "storage_volume_file_metadata_data_source.md",
         "storage_volumes_files_data_source.md",
         "storage_volume_resource.md",
         "storage_volume_clone_data_source.md",
