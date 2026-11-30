@@ -10,6 +10,8 @@ FEATURES:
 - **New Resource:** `netapp-ontap_s3_service` ([#724](https://github.com/NetApp/terraform-provider-netapp-ontap/issues/724))
 - **New Data Source:** `netapp-ontap_name_services_name_mapping` and `netapp-ontap_name_services_name_mappings` ([#725](https://github.com/NetApp/terraform-provider-netapp-ontap/issues/725))
 - **New Resource:** `netapp-ontap_name_services_name_mapping` ([#725](https://github.com/NetApp/terraform-provider-netapp-ontap/issues/725))
+- **New Data Source:** `netapp-ontap_volume_file_metadata` ([#7](https://github.com/NetApp/terraform-provider-netapp-ontap/issues/7))
+- **New Resource:** `netapp-ontap_volume_file_clone` ([#7](https://github.com/NetApp/terraform-provider-netapp-ontap/issues/7))
 
 ENHANCEMENTS:
 
