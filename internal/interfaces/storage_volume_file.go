@@ -2,6 +2,7 @@ package interfaces
 
 import (
 	"fmt"
+	"net/url"
 
 	"github.com/hashicorp/terraform-plugin-log/tflog"
 	"github.com/mitchellh/mapstructure"
@@ -88,7 +89,7 @@ func GetStorageVolumesFiles(errorHandler *utils.ErrorHandler, r restclient.RestC
 
 // CreateVolumesFiles to create volumes_files
 func CreateVolumesFiles(errorHandler *utils.ErrorHandler, r restclient.RestClient, body VolumesFilesResourceBodyDataModelONTAP, volUUID string) (*VolumesFilesGetDataModelONTAP, error) {
-	api := "storage/volumes/" + volUUID + "/files/" + body.Path
+	api := "storage/volumes/" + volUUID + "/files/" + url.PathEscape(body.Path)
 	var bodyMap map[string]interface{}
 	if err := mapstructure.Decode(body, &bodyMap); err != nil {
 		return nil, errorHandler.MakeAndReportError("error encoding volumes_files body", fmt.Sprintf("error on encoding %s body: %s, body: %#v", api, err, body))
@@ -116,7 +117,7 @@ func UpdateVolumesFiles(errorHandler *utils.ErrorHandler, r restclient.RestClien
 	}
 	query := r.NewQuery()
 
-	api := fmt.Sprintf("storage/volumes/%s/files/%s", volumeUUID, path)
+	api := fmt.Sprintf("storage/volumes/%s/files/%s", volumeUUID, url.PathEscape(path))
 	statusCode, _, err := r.CallUpdateMethod(api, query, body)
 	if err != nil {
 		return errorHandler.MakeAndReportError("error updating volumes_files", fmt.Sprintf("error on PATCH storage/volumes/%s/files/%s: %s, statusCode %d", volumeUUID, path, err, statusCode))
@@ -126,7 +127,7 @@ func UpdateVolumesFiles(errorHandler *utils.ErrorHandler, r restclient.RestClien
 
 // DeleteVolumesFiles to delete volumes_files
 func DeleteVolumesFiles(errorHandler *utils.ErrorHandler, r restclient.RestClient, path string, volUUID string) error {
-	api := "storage/volumes/" + volUUID + "/files/" + path
+	api := "storage/volumes/" + volUUID + "/files/" + url.PathEscape(path)
 	statusCode, _, err := r.CallDeleteMethod(api, nil, nil)
 	if err != nil {
 		return errorHandler.MakeAndReportError("error deleting volumes_files", fmt.Sprintf("error on DELETE %s: %s, statusCode %d", api, err, statusCode))
