@@ -173,7 +173,17 @@ func (d *StorageDiskDataSource) Read(ctx context.Context, req datasource.ReadReq
 		return
 	}
 
-	restInfo, err := interfaces.GetStorageDisk(errorHandler, *client, data.Name.ValueString())
+	cluster, err := interfaces.GetCluster(errorHandler, *client)
+	if err != nil {
+		// error reporting done inside GetCluster
+		return
+	}
+	if cluster == nil {
+		errorHandler.MakeAndReportError("No cluster found", "cluster not found")
+		return
+	}
+
+	restInfo, err := interfaces.GetStorageDisk(errorHandler, *client, data.Name.ValueString(), cluster.Version)
 	if err != nil {
 		// error reporting done inside GetStorageDisk
 		return
@@ -185,11 +195,23 @@ func (d *StorageDiskDataSource) Read(ctx context.Context, req datasource.ReadReq
 	data.Name = types.StringValue(restInfo.Name)
 	data.UID = types.StringValue(restInfo.UID)
 	data.SerialNumber = types.StringValue(restInfo.SerialNumber)
-	data.Pool = types.StringValue(restInfo.Pool)
-	data.Node = types.StringValue(restInfo.Node.Name)
+	if restInfo.Pool != nil {
+		data.Pool = types.StringValue(*restInfo.Pool)
+	} else {
+		data.Pool = types.StringNull()
+	}
+	if restInfo.Node != nil && restInfo.Node.Name != "" {
+		data.Node = types.StringValue(restInfo.Node.Name)
+	} else {
+		data.Node = types.StringNull()
+	}
 	data.Model = types.StringValue(restInfo.Model)
 	data.Vendor = types.StringValue(restInfo.Vendor)
-	data.PhysicalSize = types.Int64Value(restInfo.PhysicalSize)
+	if restInfo.PhysicalSize != nil {
+		data.PhysicalSize = types.Int64Value(*restInfo.PhysicalSize)
+	} else {
+		data.PhysicalSize = types.Int64Null()
+	}
 	data.UsableSize = types.Int64Value(restInfo.UsableSize)
 	data.Class = types.StringValue(restInfo.Class)
 	data.Type = types.StringValue(restInfo.Type)

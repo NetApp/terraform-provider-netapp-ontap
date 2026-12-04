@@ -11,21 +11,21 @@ import (
 
 // StorageDiskGetDataModelONTAP describes the GET record data model using go types for mapping
 type StorageDiskGetDataModelONTAP struct {
-	Name           string        `mapstructure:"name"`
-	UID            string        `mapstructure:"uid"`
-	SerialNumber   string        `mapstructure:"serial_number"`
-	Pool           string        `mapstructure:"pool"`
-	Node           NodeDataModel `mapstructure:"node"`
-	Model          string        `mapstructure:"model"`
-	Vendor         string        `mapstructure:"vendor"`
-	PhysicalSize   int64         `mapstructure:"physical_size"`
-	UsableSize     int64         `mapstructure:"usable_size"`
-	Class          string        `mapstructure:"class"`
-	Type           string        `mapstructure:"type"`
-	ContainerType  string        `mapstructure:"container_type"`
-	State          string        `mapstructure:"state"`
-	SelfEncrypting bool          `mapstructure:"self_encrypting"`
-	FipsCertified  bool          `mapstructure:"fips_certified"`
+	Name           string         `mapstructure:"name"`
+	UID            string         `mapstructure:"uid"`
+	SerialNumber   string         `mapstructure:"serial_number"`
+	Pool           *string        `mapstructure:"pool"`
+	Node           *NodeDataModel `mapstructure:"node"`
+	Model          string         `mapstructure:"model"`
+	Vendor         string         `mapstructure:"vendor"`
+	PhysicalSize   *int64         `mapstructure:"physical_size"`
+	UsableSize     int64          `mapstructure:"usable_size"`
+	Class          string         `mapstructure:"class"`
+	Type           string         `mapstructure:"type"`
+	ContainerType  string         `mapstructure:"container_type"`
+	State          string         `mapstructure:"state"`
+	SelfEncrypting bool           `mapstructure:"self_encrypting"`
+	FipsCertified  bool           `mapstructure:"fips_certified"`
 }
 
 // NodeDataModel describes the resource data model.
@@ -47,7 +47,7 @@ type StorageDisksFilterModel struct {
 }
 
 // GetStorageDisk to get storage disk information for the given disk name
-func GetStorageDisk(errorHandler *utils.ErrorHandler, r restclient.RestClient, name string) (*StorageDiskGetDataModelONTAP, error) {
+func GetStorageDisk(errorHandler *utils.ErrorHandler, r restclient.RestClient, name string, version versionModelONTAP) (*StorageDiskGetDataModelONTAP, error) {
 	api := "storage/disks"
 
 	query := r.NewQuery()
@@ -56,11 +56,8 @@ func GetStorageDisk(errorHandler *utils.ErrorHandler, r restclient.RestClient, n
 		"name",
 		"uid",
 		"serial_number",
-		"pool",
-		"node",
 		"model",
 		"vendor",
-		"physical_size",
 		"usable_size",
 		"class",
 		"type",
@@ -68,6 +65,12 @@ func GetStorageDisk(errorHandler *utils.ErrorHandler, r restclient.RestClient, n
 		"state",
 		"self_encrypting",
 		"fips_certified",
+	}
+	if (version.Generation == 9 && version.Major >= 8) || (version.Generation > 9) {
+		fields = append(fields, "node")
+	}
+	if (version.Generation == 9 && version.Major >= 11) || (version.Generation > 9) {
+		fields = append(fields, "pool", "physical_size")
 	}
 	query.Fields(fields)
 
@@ -94,7 +97,7 @@ func GetStorageDisk(errorHandler *utils.ErrorHandler, r restclient.RestClient, n
 }
 
 // GetStorageDisks to get the list of disks from the cluster
-func GetStorageDisks(errorHandler *utils.ErrorHandler, r restclient.RestClient, filter *StorageDisksFilterModel) ([]StorageDiskGetDataModelONTAP, error) {
+func GetStorageDisks(errorHandler *utils.ErrorHandler, r restclient.RestClient, filter *StorageDisksFilterModel, version versionModelONTAP) ([]StorageDiskGetDataModelONTAP, error) {
 	api := "storage/disks"
 
 	query := r.NewQuery()
@@ -102,11 +105,8 @@ func GetStorageDisks(errorHandler *utils.ErrorHandler, r restclient.RestClient, 
 		"name",
 		"uid",
 		"serial_number",
-		"pool",
-		"node",
 		"model",
 		"vendor",
-		"physical_size",
 		"usable_size",
 		"class",
 		"type",
@@ -114,6 +114,12 @@ func GetStorageDisks(errorHandler *utils.ErrorHandler, r restclient.RestClient, 
 		"state",
 		"self_encrypting",
 		"fips_certified",
+	}
+	if (version.Generation == 9 && version.Major >= 8) || (version.Generation > 9) {
+		fields = append(fields, "node")
+	}
+	if (version.Generation == 9 && version.Major >= 11) || (version.Generation > 9) {
+		fields = append(fields, "pool", "physical_size")
 	}
 	query.Fields(fields)
 

@@ -192,15 +192,33 @@ func (r *StorageDiskResource) Read(ctx context.Context, req resource.ReadRequest
 		return
 	}
 
-	restInfo, err := interfaces.GetStorageDisk(errorHandler, *client, data.Name.ValueString())
+	cluster, err := interfaces.GetCluster(errorHandler, *client)
+	if err != nil {
+		// error reporting done inside GetCluster
+		return
+	}
+	if cluster == nil {
+		errorHandler.MakeAndReportError("No cluster found", "cluster not found")
+		return
+	}
+
+	restInfo, err := interfaces.GetStorageDisk(errorHandler, *client, data.Name.ValueString(), cluster.Version)
 	if err != nil {
 		// error reporting done inside GetStorageDisk
 		return
 	}
 
 	data.Name = types.StringValue(restInfo.Name)
-	data.Pool = types.StringValue(restInfo.Pool)
-	data.Node = types.StringValue(restInfo.Node.Name)
+	if restInfo.Pool != nil {
+		data.Pool = types.StringValue(*restInfo.Pool)
+	} else {
+		data.Pool = types.StringNull()
+	}
+	if restInfo.Node != nil && restInfo.Node.Name != "" {
+		data.Node = types.StringValue(restInfo.Node.Name)
+	} else {
+		data.Node = types.StringNull()
+	}
 	data.ID = types.StringValue(restInfo.Name)
 	data.EncryptionOperation = types.StringNull()
 
@@ -305,14 +323,14 @@ func (r *StorageDiskResource) Update(ctx context.Context, req resource.UpdateReq
 		return
 	}
 
-	restInfo, err := interfaces.GetStorageDisk(errorHandler, *client, state.Name.ValueString())
+	restInfo, err := interfaces.GetStorageDisk(errorHandler, *client, state.Name.ValueString(), cluster.Version)
 	if err != nil {
 		// error reporting done inside GetStorageDisk
 		return
 	}
 
 	plan.Name = types.StringValue(restInfo.Name)
-	plan.Pool = types.StringValue(restInfo.Pool)
+	plan.Pool = types.StringValue(*restInfo.Pool)
 	plan.Node = types.StringValue(restInfo.Node.Name)
 	plan.ID = types.StringValue(restInfo.Name)
 	plan.EncryptionOperation = types.StringNull()

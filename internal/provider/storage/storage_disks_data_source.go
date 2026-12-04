@@ -182,6 +182,16 @@ func (d *StorageDisksDataSource) Read(ctx context.Context, req datasource.ReadRe
 		return
 	}
 
+	cluster, err := interfaces.GetCluster(errorHandler, *client)
+	if err != nil {
+		// error reporting done inside GetCluster
+		return
+	}
+	if cluster == nil {
+		errorHandler.MakeAndReportError("No cluster found", "cluster not found")
+		return
+	}
+
 	var filter *interfaces.StorageDisksFilterModel
 	if data.Filter != nil {
 		filter = &interfaces.StorageDisksFilterModel{
@@ -190,7 +200,7 @@ func (d *StorageDisksDataSource) Read(ctx context.Context, req datasource.ReadRe
 			Node: data.Filter.Node.ValueString(),
 		}
 	}
-	restInfo, err := interfaces.GetStorageDisks(errorHandler, *client, filter)
+	restInfo, err := interfaces.GetStorageDisks(errorHandler, *client, filter, cluster.Version)
 	if err != nil {
 		// error reporting done inside GetStorageDisks
 		return
@@ -198,16 +208,28 @@ func (d *StorageDisksDataSource) Read(ctx context.Context, req datasource.ReadRe
 
 	data.StorageDisks = make([]StorageDiskDataSourceModel, len(restInfo))
 	for index, record := range restInfo {
+		pool := types.StringNull()
+		node := types.StringNull()
+		physicalSize := types.Int64Null()
+		if record.Pool != nil {
+			pool = types.StringValue(*record.Pool)
+		}
+		if record.Node != nil && record.Node.Name != "" {
+			node = types.StringValue(record.Node.Name)
+		}
+		if record.PhysicalSize != nil {
+			physicalSize = types.Int64Value(*record.PhysicalSize)
+		}
 		data.StorageDisks[index] = StorageDiskDataSourceModel{
 			CxProfileName: types.String(data.CxProfileName),
 			Name:          types.StringValue(record.Name),
 			UID:           types.StringValue(record.UID),
 			SerialNumber:  types.StringValue(record.SerialNumber),
-			Pool:          types.StringValue(record.Pool),
-			Node:          types.StringValue(record.Node.Name),
+			Pool:          pool,
+			Node:          node,
 			Model:         types.StringValue(record.Model),
 			Vendor:        types.StringValue(record.Vendor),
-			PhysicalSize:  types.Int64Value(record.PhysicalSize),
+			PhysicalSize:  physicalSize,
 			UsableSize:    types.Int64Value(record.UsableSize),
 			Class:         types.StringValue(record.Class),
 			Type:          types.StringValue(record.Type),
