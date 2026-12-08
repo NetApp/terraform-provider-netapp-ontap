@@ -38,9 +38,9 @@ resource "netapp-ontap_snapmirror" "snapmirror" {
   }
   policy = {
     name = "MirrorAllSnapshots"
-    transfer_schedule = {
-      name = "hourly"
-    }
+  }
+  transfer_schedule = {
+    name = "hourly"
   }
   initialize = true
   state = "snapmirrored"
@@ -64,8 +64,9 @@ resource "netapp-ontap_snapmirror" "snapmirror" {
 - `create_destination` (String) Snapmirror provision destination.
 - `force` (Boolean) When changing `state` to `broken_off`, set to true to force break/failover checks.
 - `initialize` (Boolean) Initializes the Snapmirror relationship. By default, it is set to 'true'.
-- `policy` (Attributes) (see [below for nested schema](#nestedatt--policy))
+- `policy` (Attributes) SnapMirror policy reference. Only the policy name is set here. When omitted, it is not sent and state stores the policy ONTAP assigns (see [below for nested schema](#nestedatt--policy))
 - `quick_resync` (Boolean) Modify-only flag. Set true to reduce resync time by not preserving storage efficiency. Used when resyncing from `broken_off`.
+- `transfer_schedule` (Attributes) Schedule used to update asynchronous relationships. This transfer_schedule overrides the transfer_schedule set on the SnapMirror policy. When omitted, it is not sent and state keeps the current schedule. To remove it, set name to null. Only cron schedules are supported. Requires ONTAP 9.11 or later (see [below for nested schema](#nestedatt--transfer_schedule))
 - `state` (String) Desired relationship state. Common values include `snapmirrored` and `broken_off`.
 - `transferring_time_out` (Number) Maximum wait time in seconds for state transitions. Default is 300.
 
@@ -114,18 +115,17 @@ Optional:
 
 ### Nested Schema for `policy`
 
-Optional:
+Required:
 
 - `name` (String) Snapmirror policy name
-- `transfer_schedule` (Attributes) Transfer schedule for the SnapMirror relationship (see [below for nested schema](#nestedatt--transfer_schedule))
 
 <a id="nestedatt--transfer_schedule"></a>
 
 ### Nested Schema for `transfer_schedule`
 
-Required:
+Optional:
 
-- `name` (String) Schedule name for transferring snapshots
+- `name` (String) Cron schedule name. Set to null to remove the relationship transfer_schedule.
 
 <a id="nestedatt--cluster_destination"></a>
 

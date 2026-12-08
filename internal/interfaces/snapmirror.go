@@ -11,12 +11,13 @@ import (
 
 // SnapmirrorGetDataModelONTAP defines the resource get data model
 type SnapmirrorGetDataModelONTAP struct {
-	Healthy bool             `mapstructure:"healthy"`
-	State   string           `mapstructure:"state"`
-	UUID    string           `mapstructure:"uuid"`
-	Source  EndPoint         `mapstructure:"source"`
-	Destination EndPoint     `mapstructure:"destination"`
-	Policy  PolicySnapmirror `mapstructure:"policy"`
+	Healthy          bool             `mapstructure:"healthy"`
+	State            string           `mapstructure:"state"`
+	UUID             string           `mapstructure:"uuid"`
+	Source           EndPoint         `mapstructure:"source"`
+	Destination      EndPoint         `mapstructure:"destination"`
+	Policy           PolicySnapmirror `mapstructure:"policy"`
+	TransferSchedule TransferSchedule `mapstructure:"transfer_schedule"`
 }
 
 // SnapmirrorGetRawDataModelONTAP defines the resource get data model
@@ -31,20 +32,24 @@ type SnapmirrorResourceBodyDataModelONTAP struct {
 	CreateDestination   CreateDestination `mapstructure:"create_destination,omitempty"`
 	Policy              PolicySnapmirror  `mapstructure:"policy,omitempty"`
 	State               string            `mapstructure:"state,omitempty"`
+	TransferSchedule    *TransferSchedule `mapstructure:"transfer_schedule,omitempty"`
 }
 
-// UpdateSnapmirrorResourceBodyDataModelONTAP defines the resource data model
+// UpdateSnapmirrorResourceBodyDataModelONTAP defines the resource data model.
+// TransferSchedule is the relationship schedule (ONTAP 9.11+). It is not nested under policy.
+// A nil schedule omits the field. An empty schedule is sent as JSON null, which removes it.
 type UpdateSnapmirrorResourceBodyDataModelONTAP struct {
 	SourceEndPoint      *EndPoint         `mapstructure:"source,omitempty"`
 	DestinationEndPoint *EndPoint         `mapstructure:"destination,omitempty"`
 	Policy              *PolicySnapmirror `mapstructure:"policy,omitempty"`
 	State               string            `mapstructure:"state,omitempty"`
+	TransferSchedule    *TransferSchedule `mapstructure:"transfer_schedule,omitempty"`
 }
 
 // PolicySnapmirror describes the resource data model.
 type PolicySnapmirror struct {
-	Name             string            `mapstructure:"name,omitempty"`
-	TransferSchedule *TransferSchedule `mapstructure:"transfer_schedule,omitempty"`
+	Name string `mapstructure:"name,omitempty"`
+	UUID string `mapstructure:"uuid,omitempty"`
 }
 
 // EndPoint defines source/destination endpoint data model.
@@ -74,15 +79,16 @@ type SnapmirrorFilterModel struct {
 
 // SnapmirrorDataSourceModel data model
 type SnapmirrorDataSourceModel struct {
-	Source      Source           `mapstructure:"source"`
-	Destination Destination      `mapstructure:"destination"`
-	Healthy     bool             `mapstructure:"healthy"`
-	Restore     bool             `mapstructure:"restore"`
-	UUID        string           `mapstructure:"uuid"`
-	State       string           `mapstructure:"state"`
-	Policy      SnapmirrorPolicy `mapstructure:"policy"`
-	GroupType   string           `mapstructure:"group_type"`
-	Throttle    int              `mapstructure:"throttle"`
+	Source           Source           `mapstructure:"source"`
+	Destination      Destination      `mapstructure:"destination"`
+	Healthy          bool             `mapstructure:"healthy"`
+	Restore          bool             `mapstructure:"restore"`
+	UUID             string           `mapstructure:"uuid"`
+	State            string           `mapstructure:"state"`
+	Policy           SnapmirrorPolicy `mapstructure:"policy"`
+	TransferSchedule TransferSchedule `mapstructure:"transfer_schedule,omitempty"`
+	GroupType        string           `mapstructure:"group_type"`
+	Throttle         int              `mapstructure:"throttle"`
 }
 
 // Source data model
@@ -106,16 +112,20 @@ type SnapmirrorCluster struct {
 
 // SnapmirrorPolicy data model
 type SnapmirrorPolicy struct {
-	UUID             string            `mapstructure:"uuid"`
-	Name             string            `mapstructure:"name"`
-	TransferSchedule *TransferSchedule `mapstructure:"transfer_schedule,omitempty"`
+	UUID string `mapstructure:"uuid"`
+	Name string `mapstructure:"name"`
 }
 
-// GetSnapmirrorByID ...
-func GetSnapmirrorByID(errorHandler *utils.ErrorHandler, r restclient.RestClient, id string) (*SnapmirrorGetDataModelONTAP, error) {
+// GetSnapmirrorByID reads one SnapMirror relationship.
+// includeTransferSchedule requests the relationship transfer_schedule. That field exists in ONTAP 9.11 and later.
+func GetSnapmirrorByID(errorHandler *utils.ErrorHandler, r restclient.RestClient, id string, includeTransferSchedule bool) (*SnapmirrorGetDataModelONTAP, error) {
 	api := "snapmirror/relationships/" + id
 	query := r.NewQuery()
-	query.Fields([]string{"destination", "healthy", "policy.name", "source", "state", "uuid"})
+	fields := []string{"destination", "healthy", "policy.name", "policy.uuid", "source", "state", "uuid"}
+	if includeTransferSchedule {
+		fields = append(fields, "transfer_schedule")
+	}
+	query.Fields(fields)
 	statusCode, response, err := r.GetNilOrOneRecord(api, query, nil)
 	if err == nil && response == nil {
 		err = fmt.Errorf("no response for GET %s", api)
@@ -131,6 +141,28 @@ func GetSnapmirrorByID(errorHandler *utils.ErrorHandler, r restclient.RestClient
 	return &rawDataONTAP, nil
 }
 
+// SnapmirrorScheduleName returns the schedule snapmirror show reports.
+// A relationship transfer_schedule overrides the policy schedule. When it is unset, the schedule is the one on the policy.
+func SnapmirrorScheduleName(errorHandler *utils.ErrorHandler, r restclient.RestClient, policyUUID, relationshipSchedule string) (string, error) {
+	if relationshipSchedule != "" || policyUUID == "" {
+		return relationshipSchedule, nil
+	}
+	api := "snapmirror/policies/" + policyUUID
+	statusCode, response, err := r.GetNilOrOneRecord(api, nil, nil)
+	if err == nil && response == nil {
+		err = fmt.Errorf("no response for GET %s", api)
+	}
+	if err != nil {
+		return "", errorHandler.MakeAndReportError("error reading snapmirror policy info", fmt.Sprintf("error on GET %s: %s, statusCode %d", api, err, statusCode))
+	}
+	scheduleMap, ok := response["transfer_schedule"].(map[string]interface{})
+	if !ok {
+		return "", nil
+	}
+	name, _ := scheduleMap["name"].(string)
+	return name, nil
+}
+
 // GetSnapmirrorByDestinationPath to get snapmirror data source info by Destination Path
 func GetSnapmirrorByDestinationPath(errorHandler *utils.ErrorHandler, r restclient.RestClient, destinationPath string, version *versionModelONTAP) (*SnapmirrorDataSourceModel, error) {
 	api := "snapmirror/relationships"
@@ -140,7 +172,7 @@ func GetSnapmirrorByDestinationPath(errorHandler *utils.ErrorHandler, r restclie
 	// only returns the policy uuid on this endpoint.
 	fields := []string{"destination", "healthy", "source", "restore", "policy.name", "policy.uuid", "state"}
 	if version != nil && version.Generation == 9 && version.Major > 10 {
-		fields = append(fields, "throttle", "group_type")
+		fields = append(fields, "throttle", "group_type", "transfer_schedule")
 	}
 	query.Fields(fields)
 
@@ -210,8 +242,8 @@ func GetSnapmirrors(errorHandler *utils.ErrorHandler, r restclient.RestClient, f
 // CreateSnapmirror to create snapmirror
 func CreateSnapmirror(errorHandler *utils.ErrorHandler, r restclient.RestClient, body SnapmirrorResourceBodyDataModelONTAP) (*SnapmirrorGetRawDataModelONTAP, error) {
 	api := "snapmirror/relationships"
-	var bodyMap map[string]interface{}
-	if err := mapstructure.Decode(body, &bodyMap); err != nil {
+	bodyMap, err := encodeSnapmirrorCreateBody(body)
+	if err != nil {
 		return nil, errorHandler.MakeAndReportError("error encoding snapmirror/relationships body", fmt.Sprintf("error on encoding %s body: %s, body: %#v", api, err, body))
 	}
 	// tflog.Debug(errorHandler.Ctx, fmt.Sprintf("Read vserver info: %#v", bodyMap))
@@ -245,10 +277,35 @@ func InitializeSnapmirror(errorHandler *utils.ErrorHandler, r restclient.RestCli
 	return nil
 }
 
-// UpdateSnapmirror updates Snapmirror
-func UpdateSnapmirror(errorHandler *utils.ErrorHandler, r restclient.RestClient, data any, uuid string, force bool, quickResync bool) error {
+func encodeSnapmirrorCreateBody(data SnapmirrorResourceBodyDataModelONTAP) (map[string]interface{}, error) {
 	var body map[string]interface{}
 	if err := mapstructure.Decode(data, &body); err != nil {
+		return nil, err
+	}
+	return body, nil
+}
+
+// encodeSnapmirrorUpdateBody maps the update struct. An empty transfer_schedule is JSON null.
+// ONTAP removes the schedule when that value is null.
+func encodeSnapmirrorUpdateBody(data UpdateSnapmirrorResourceBodyDataModelONTAP) (map[string]interface{}, error) {
+	var body map[string]interface{}
+	if err := mapstructure.Decode(data, &body); err != nil {
+		return nil, err
+	}
+	encodeNullTransferSchedule(body)
+	return body, nil
+}
+
+func encodeNullTransferSchedule(body map[string]interface{}) {
+	if schedule, ok := body["transfer_schedule"].(map[string]interface{}); ok && len(schedule) == 0 {
+		body["transfer_schedule"] = nil
+	}
+}
+
+// UpdateSnapmirror updates Snapmirror
+func UpdateSnapmirror(errorHandler *utils.ErrorHandler, r restclient.RestClient, data UpdateSnapmirrorResourceBodyDataModelONTAP, uuid string, force bool, quickResync bool) error {
+	body, err := encodeSnapmirrorUpdateBody(data)
+	if err != nil {
 		return errorHandler.MakeAndReportError("error encoding snapmirror body", fmt.Sprintf("error on encoding snapmirror/relationships body: %s, body: %#v", err, data))
 	}
 	if quickResync {

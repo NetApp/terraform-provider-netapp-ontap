@@ -9,18 +9,22 @@ import (
 	"github.com/netapp/terraform-provider-netapp-ontap/internal/provider/connection"
 
 	"github.com/hashicorp/terraform-plugin-framework-validators/stringvalidator"
+	"github.com/hashicorp/terraform-plugin-framework/attr"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/booldefault"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/boolplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/int64default"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/int64planmodifier"
-	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
-	"github.com/hashicorp/terraform-plugin-framework/resource/schema/boolplanmodifier"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/objectplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
+	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
 
+	"github.com/hashicorp/terraform-plugin-framework/diag"
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
 	"github.com/hashicorp/terraform-plugin-framework/types"
+	"github.com/hashicorp/terraform-plugin-framework/types/basetypes"
 	"github.com/hashicorp/terraform-plugin-log/tflog"
 	"github.com/netapp/terraform-provider-netapp-ontap/internal/interfaces"
 	"github.com/netapp/terraform-provider-netapp-ontap/internal/utils"
@@ -60,7 +64,8 @@ type SnapmirrorResourceModel struct {
 	SourceEndPoint      *EndPoint          `tfsdk:"source_endpoint"`
 	DestinationEndPoint *EndPoint          `tfsdk:"destination_endpoint"`
 	CreateDestination   *CreateDestination `tfsdk:"create_destination"`
-	Policy              *Policy            `tfsdk:"policy"`
+	Policy              types.Object       `tfsdk:"policy"`
+	TransferSchedule    types.Object       `tfsdk:"transfer_schedule"`
 	Initialize          types.Bool         `tfsdk:"initialize"`
 	Force               types.Bool         `tfsdk:"force"`
 	QuickResync         types.Bool         `tfsdk:"quick_resync"`
@@ -86,10 +91,9 @@ type Cluster struct {
 	Name types.String `tfsdk:"name"`
 }
 
-// Policy describes Policy data model.
+// Policy describes the SnapMirror policy reference.
 type Policy struct {
-	Name             types.String      `tfsdk:"name"`
-	TransferSchedule *TransferSchedule `tfsdk:"transfer_schedule"`
+	Name types.String `tfsdk:"name"`
 }
 
 // TransferSchedule describes the transfer schedule data model.
@@ -101,6 +105,58 @@ const (
 	snapmirrorTransitionTimeout = 2 * time.Minute
 	snapmirrorTransitionPoll    = 5 * time.Second
 )
+
+// snapmirrorNameObjectAttrTypes is the object type for policy and transfer_schedule.
+var snapmirrorNameObjectAttrTypes = map[string]attr.Type{
+	"name": types.StringType,
+}
+
+// transferScheduleNameNull reports that configuration set transfer_schedule with a null name.
+// That is the explicit clear. Omitting transfer_schedule is a null object and is not a clear.
+func transferScheduleNameNull(schedule types.Object) bool {
+	if schedule.IsNull() || schedule.IsUnknown() {
+		return false
+	}
+	nameAttr, ok := schedule.Attributes()["name"]
+	if !ok || nameAttr == nil {
+		return true
+	}
+	if nameAttr.IsUnknown() {
+		return false
+	}
+	return nameAttr.IsNull()
+}
+
+// nullNameTransferScheduleObject is transfer_schedule with name = null.
+// Config that sets name to null must keep this object in plan and state. ObjectNull is absence, which Terraform rejects when the block exists.
+func nullNameTransferScheduleObject() types.Object {
+	scheduleObject, _ := types.ObjectValue(snapmirrorNameObjectAttrTypes, map[string]attr.Value{
+		"name": types.StringNull(),
+	})
+	return scheduleObject
+}
+
+// snapmirrorPolicyAndScheduleObjects builds the policy and transfer_schedule state values.
+func snapmirrorPolicyAndScheduleObjects(policyName, scheduleName string) (types.Object, types.Object, diag.Diagnostics) {
+	var diags diag.Diagnostics
+	policyObject := types.ObjectNull(snapmirrorNameObjectAttrTypes)
+	if policyName != "" {
+		var objectDiags diag.Diagnostics
+		policyObject, objectDiags = types.ObjectValue(snapmirrorNameObjectAttrTypes, map[string]attr.Value{
+			"name": types.StringValue(policyName),
+		})
+		diags.Append(objectDiags...)
+	}
+	scheduleObject := types.ObjectNull(snapmirrorNameObjectAttrTypes)
+	if scheduleName != "" {
+		var objectDiags diag.Diagnostics
+		scheduleObject, objectDiags = types.ObjectValue(snapmirrorNameObjectAttrTypes, map[string]attr.Value{
+			"name": types.StringValue(scheduleName),
+		})
+		diags.Append(objectDiags...)
+	}
+	return policyObject, scheduleObject, diags
+}
 
 // Metadata returns the resource type name
 func (r *SnapmirrorResource) Metadata(ctx context.Context, req resource.MetadataRequest, resp *resource.MetadataResponse) {
@@ -206,29 +262,37 @@ func (r *SnapmirrorResource) Schema(ctx context.Context, req resource.SchemaRequ
 			},
 			"state": schema.StringAttribute{
 				MarkdownDescription: "Set state to snapmirrored for async policies or in_sync for sync policies when initializing or resyncing a SnapMirror relationship.",
-				Optional: true,
-				Computed: true,
+				Optional:            true,
+				Computed:            true,
 				Validators: []validator.String{
 					stringvalidator.OneOf("broken_off", "paused", "snapmirrored", "uninitialized", "in_sync", "out_of_sync", "synchronizing", "expanding", "shrinking"),
 				},
 			},
 			"policy": schema.SingleNestedAttribute{
-				MarkdownDescription: "policy details",
+				MarkdownDescription: "SnapMirror policy for the relationship. This is only a policy reference (name). When omitted, the policy is not sent and state stores the policy ONTAP assigns. Removing this block later does not change the current policy.",
 				Optional:            true,
+				Computed:            true,
+				PlanModifiers: []planmodifier.Object{
+					objectplanmodifier.UseStateForUnknown(),
+				},
 				Attributes: map[string]schema.Attribute{
 					"name": schema.StringAttribute{
 						MarkdownDescription: "policy name",
 						Required:            true,
 					},
-					"transfer_schedule": schema.SingleNestedAttribute{
-						MarkdownDescription: "transfer schedule details",
+				},
+			},
+			"transfer_schedule": schema.SingleNestedAttribute{
+				MarkdownDescription: "Schedule used to update asynchronous relationships. This transfer_schedule overrides the transfer_schedule set on the SnapMirror policy. When omitted, it is not sent and state keeps the current schedule. To remove it, set name to null. Only cron schedules are supported. Requires ONTAP 9.11 or later.",
+				Optional:            true,
+				Computed:            true,
+				PlanModifiers: []planmodifier.Object{
+					objectplanmodifier.UseStateForUnknown(),
+				},
+				Attributes: map[string]schema.Attribute{
+					"name": schema.StringAttribute{
+						MarkdownDescription: "Cron schedule name. Set to null to remove the relationship transfer_schedule.",
 						Optional:            true,
-						Attributes: map[string]schema.Attribute{
-							"name": schema.StringAttribute{
-								MarkdownDescription: "schedule name",
-								Required:            true,
-							},
-						},
 					},
 				},
 			},
@@ -310,8 +374,18 @@ func (r *SnapmirrorResource) Read(ctx context.Context, req resource.ReadRequest,
 		return
 	}
 
+	cluster, err := interfaces.GetCluster(errorHandler, *client)
+	if err != nil {
+		return
+	}
+	if cluster == nil {
+		errorHandler.MakeAndReportError("No cluster found", "cluster not found")
+		return
+	}
+	scheduleSupported := cluster.Version.Generation == 9 && cluster.Version.Major > 10
+
 	if data.ID.ValueString() != "" {
-		restInfo, err := interfaces.GetSnapmirrorByID(errorHandler, *client, data.ID.ValueString())
+		restInfo, err := interfaces.GetSnapmirrorByID(errorHandler, *client, data.ID.ValueString(), scheduleSupported)
 		if err != nil {
 			// error reporting done inside GetSnapmirrorByID
 			return
@@ -334,22 +408,33 @@ func (r *SnapmirrorResource) Read(ctx context.Context, req resource.ReadRequest,
 		if data.QuickResync.IsNull() || data.QuickResync.IsUnknown() {
 			data.QuickResync = types.BoolValue(false)
 		}
-		// only refresh policy fields if policy and policy.transfer_schedule were configured
-		// and already exist in prior state
-		if data.Policy != nil {
-			if restInfo.Policy.Name != "" {
-				data.Policy.Name = types.StringValue(restInfo.Policy.Name)
+		scheduleName := restInfo.TransferSchedule.Name
+		if scheduleName == "" && !data.TransferSchedule.IsNull() && !data.TransferSchedule.IsUnknown() {
+			var priorSchedule TransferSchedule
+			resp.Diagnostics.Append(data.TransferSchedule.As(ctx, &priorSchedule, basetypes.ObjectAsOptions{UnhandledNullAsEmpty: true, UnhandledUnknownAsEmpty: true})...)
+			if resp.Diagnostics.HasError() {
+				return
 			}
-			if data.Policy.TransferSchedule != nil {
-				if restInfo.Policy.TransferSchedule != nil && restInfo.Policy.TransferSchedule.Name != "" {
-					data.Policy.TransferSchedule = &TransferSchedule{
-						Name: types.StringValue(restInfo.Policy.TransferSchedule.Name),
-					}
+			if !priorSchedule.Name.IsNull() && !priorSchedule.Name.IsUnknown() && priorSchedule.Name.ValueString() != "" {
+				scheduleName, err = interfaces.SnapmirrorScheduleName(errorHandler, *client, restInfo.Policy.UUID, "")
+				if err != nil {
+					return
 				}
 			}
 		}
+		policyObject, scheduleObject, objectDiags := snapmirrorPolicyAndScheduleObjects(restInfo.Policy.Name, scheduleName)
+		resp.Diagnostics.Append(objectDiags...)
+		if resp.Diagnostics.HasError() {
+			return
+		}
+		data.Policy = policyObject
+		if transferScheduleNameNull(data.TransferSchedule) {
+			data.TransferSchedule = nullNameTransferScheduleObject()
+		} else {
+			data.TransferSchedule = scheduleObject
+		}
 	} else {
-		restInfoImport, err := interfaces.GetSnapmirrorByDestinationPath(errorHandler, *client, data.DestinationEndPoint.Path.ValueString(), nil)
+		restInfoImport, err := interfaces.GetSnapmirrorByDestinationPath(errorHandler, *client, data.DestinationEndPoint.Path.ValueString(), &cluster.Version)
 		if err != nil {
 			// error reporting done inside GetSnapmirrorByDestinationPath
 			return
@@ -378,17 +463,17 @@ func (r *SnapmirrorResource) Read(ctx context.Context, req resource.ReadRequest,
 		data.SourceEndPoint.Path = types.StringValue(restInfoImport.Source.Path)
 		// on import the prior state never carries a policy, fill it from the REST
 		// response so the imported relationship keeps its policy in state.
-		if restInfoImport.Policy.Name != "" {
-			if data.Policy == nil {
-				data.Policy = &Policy{}
-			}
-			data.Policy.Name = types.StringValue(restInfoImport.Policy.Name)
-			if restInfoImport.Policy.TransferSchedule != nil && restInfoImport.Policy.TransferSchedule.Name != "" {
-				data.Policy.TransferSchedule = &TransferSchedule{
-					Name: types.StringValue(restInfoImport.Policy.TransferSchedule.Name),
-				}
-			}
+		scheduleName, err := interfaces.SnapmirrorScheduleName(errorHandler, *client, restInfoImport.Policy.UUID, restInfoImport.TransferSchedule.Name)
+		if err != nil {
+			return
 		}
+		policyObject, scheduleObject, objectDiags := snapmirrorPolicyAndScheduleObjects(restInfoImport.Policy.Name, scheduleName)
+		resp.Diagnostics.Append(objectDiags...)
+		if resp.Diagnostics.HasError() {
+			return
+		}
+		data.Policy = policyObject
+		data.TransferSchedule = scheduleObject
 		// Set initialize to its default (true) so RequiresReplace does not trigger on first plan.
 		if data.Initialize.IsNull() || data.Initialize.IsUnknown() {
 			data.Initialize = types.BoolValue(true)
@@ -442,14 +527,24 @@ func (r *SnapmirrorResource) Create(ctx context.Context, req resource.CreateRequ
 			body.CreateDestination.Enabled = data.CreateDestination.Enabled.ValueBool()
 		}
 	}
-	if data.Policy != nil {
-		if !data.Policy.Name.IsNull() {
-			body.Policy.Name = data.Policy.Name.ValueString()
+	if !data.Policy.IsNull() && !data.Policy.IsUnknown() {
+		var policy Policy
+		resp.Diagnostics.Append(data.Policy.As(ctx, &policy, basetypes.ObjectAsOptions{UnhandledNullAsEmpty: true, UnhandledUnknownAsEmpty: true})...)
+		if resp.Diagnostics.HasError() {
+			return
 		}
-		if data.Policy.TransferSchedule != nil && !data.Policy.TransferSchedule.Name.IsNull() {
-			body.Policy.TransferSchedule = &interfaces.TransferSchedule{
-				Name: data.Policy.TransferSchedule.Name.ValueString(),
-			}
+		if !policy.Name.IsNull() && !policy.Name.IsUnknown() && policy.Name.ValueString() != "" {
+			body.Policy.Name = policy.Name.ValueString()
+		}
+	}
+	if !data.TransferSchedule.IsNull() && !data.TransferSchedule.IsUnknown() && !transferScheduleNameNull(data.TransferSchedule) {
+		var schedule TransferSchedule
+		resp.Diagnostics.Append(data.TransferSchedule.As(ctx, &schedule, basetypes.ObjectAsOptions{UnhandledNullAsEmpty: true, UnhandledUnknownAsEmpty: true})...)
+		if resp.Diagnostics.HasError() {
+			return
+		}
+		if !schedule.Name.IsNull() && !schedule.Name.IsUnknown() && schedule.Name.ValueString() != "" {
+			body.TransferSchedule = &interfaces.TransferSchedule{Name: schedule.Name.ValueString()}
 		}
 	}
 
@@ -459,6 +554,15 @@ func (r *SnapmirrorResource) Create(ctx context.Context, req resource.CreateRequ
 		// error reporting done inside NewClient
 		return
 	}
+	cluster, err := interfaces.GetCluster(errorHandler, *client)
+	if err != nil {
+		return
+	}
+	if cluster == nil {
+		errorHandler.MakeAndReportError("No cluster found", "cluster not found")
+		return
+	}
+	scheduleSupported := cluster.Version.Generation == 9 && cluster.Version.Major > 10
 
 	resource, err := interfaces.CreateSnapmirror(errorHandler, *client, body)
 	if err != nil {
@@ -467,7 +571,7 @@ func (r *SnapmirrorResource) Create(ctx context.Context, req resource.CreateRequ
 	tflog.Debug(ctx, fmt.Sprintf("create snapmirror resource: %#v", resource))
 
 	data.ID = types.StringValue(resource.UUID)
-	restInfo, err := interfaces.GetSnapmirrorByID(errorHandler, *client, data.ID.ValueString())
+	restInfo, err := interfaces.GetSnapmirrorByID(errorHandler, *client, data.ID.ValueString(), scheduleSupported)
 	if err != nil {
 		// error reporting done inside GetSnapmirror
 		return
@@ -490,7 +594,7 @@ func (r *SnapmirrorResource) Create(ctx context.Context, req resource.CreateRequ
 		}
 		deadline := time.Now().Add(transitionTimeout)
 		for {
-			restInfo, err = interfaces.GetSnapmirrorByID(errorHandler, *client, data.ID.ValueString())
+			restInfo, err = interfaces.GetSnapmirrorByID(errorHandler, *client, data.ID.ValueString(), scheduleSupported)
 			if err != nil {
 				return
 			}
@@ -508,12 +612,46 @@ func (r *SnapmirrorResource) Create(ctx context.Context, req resource.CreateRequ
 		data.Healthy = types.BoolValue(restInfo.Healthy)
 		data.State = types.StringValue(restInfo.State)
 	} else {
-		restInfo, err = interfaces.GetSnapmirrorByID(errorHandler, *client, data.ID.ValueString())
+		restInfo, err = interfaces.GetSnapmirrorByID(errorHandler, *client, data.ID.ValueString(), scheduleSupported)
 		if err != nil {
 			return
 		}
 		data.Healthy = types.BoolValue(restInfo.Healthy)
 		data.State = types.StringValue(restInfo.State)
+	}
+	if scheduleSupported && transferScheduleNameNull(data.TransferSchedule) {
+		err = interfaces.UpdateSnapmirror(errorHandler, *client, interfaces.UpdateSnapmirrorResourceBodyDataModelONTAP{
+			TransferSchedule: &interfaces.TransferSchedule{},
+		}, data.ID.ValueString(), false, false)
+		if err != nil {
+			return
+		}
+		restInfo, err = interfaces.GetSnapmirrorByID(errorHandler, *client, data.ID.ValueString(), scheduleSupported)
+		if err != nil {
+			return
+		}
+		data.Healthy = types.BoolValue(restInfo.Healthy)
+		data.State = types.StringValue(restInfo.State)
+	}
+	scheduleName := ""
+	if !transferScheduleNameNull(data.TransferSchedule) {
+		scheduleName, err = interfaces.SnapmirrorScheduleName(errorHandler, *client, restInfo.Policy.UUID, restInfo.TransferSchedule.Name)
+		if err != nil {
+			return
+		}
+	}
+	policyObject, scheduleObject, objectDiags := snapmirrorPolicyAndScheduleObjects(restInfo.Policy.Name, scheduleName)
+	resp.Diagnostics.Append(objectDiags...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+	data.Policy = policyObject
+	if transferScheduleNameNull(data.TransferSchedule) {
+		data.TransferSchedule = nullNameTransferScheduleObject()
+	} else if data.TransferSchedule.IsNull() {
+		data.TransferSchedule = types.ObjectNull(snapmirrorNameObjectAttrTypes)
+	} else {
+		data.TransferSchedule = scheduleObject
 	}
 	data.ID = types.StringValue(resource.UUID)
 
@@ -544,6 +682,15 @@ func (r *SnapmirrorResource) Update(ctx context.Context, req resource.UpdateRequ
 		// error reporting done inside NewClient
 		return
 	}
+	cluster, err := interfaces.GetCluster(errorHandler, *client)
+	if err != nil {
+		return
+	}
+	if cluster == nil {
+		errorHandler.MakeAndReportError("No cluster found", "cluster not found")
+		return
+	}
+	scheduleSupported := cluster.Version.Generation == 9 && cluster.Version.Major > 10
 
 	// Update the resource
 	var body interfaces.UpdateSnapmirrorResourceBodyDataModelONTAP
@@ -560,16 +707,58 @@ func (r *SnapmirrorResource) Update(ctx context.Context, req resource.UpdateRequ
 			body.DestinationEndPoint.Cluster.Name = plan.DestinationEndPoint.Cluster.Name.ValueString()
 		}
 	}
-	if plan.Policy != nil {
-		body.Policy = &interfaces.PolicySnapmirror{}
-		if !plan.Policy.Name.IsNull() {
-			body.Policy.Name = plan.Policy.Name.ValueString()
+	planPolicyName := ""
+	statePolicyName := ""
+	if !plan.Policy.IsNull() && !plan.Policy.IsUnknown() {
+		var policy Policy
+		resp.Diagnostics.Append(plan.Policy.As(ctx, &policy, basetypes.ObjectAsOptions{UnhandledNullAsEmpty: true, UnhandledUnknownAsEmpty: true})...)
+		if resp.Diagnostics.HasError() {
+			return
 		}
-		if plan.Policy.TransferSchedule != nil && !plan.Policy.TransferSchedule.Name.IsNull() {
-			body.Policy.TransferSchedule = &interfaces.TransferSchedule{
-				Name: plan.Policy.TransferSchedule.Name.ValueString(),
-			}
+		if !policy.Name.IsNull() && !policy.Name.IsUnknown() {
+			planPolicyName = policy.Name.ValueString()
 		}
+	}
+	if !state.Policy.IsNull() && !state.Policy.IsUnknown() {
+		var policy Policy
+		resp.Diagnostics.Append(state.Policy.As(ctx, &policy, basetypes.ObjectAsOptions{UnhandledNullAsEmpty: true, UnhandledUnknownAsEmpty: true})...)
+		if resp.Diagnostics.HasError() {
+			return
+		}
+		if !policy.Name.IsNull() && !policy.Name.IsUnknown() {
+			statePolicyName = policy.Name.ValueString()
+		}
+	}
+	if planPolicyName != "" && planPolicyName != statePolicyName {
+		body.Policy = &interfaces.PolicySnapmirror{Name: planPolicyName}
+	}
+	planScheduleName := ""
+	stateScheduleName := ""
+	if !plan.TransferSchedule.IsNull() && !plan.TransferSchedule.IsUnknown() {
+		var schedule TransferSchedule
+		resp.Diagnostics.Append(plan.TransferSchedule.As(ctx, &schedule, basetypes.ObjectAsOptions{UnhandledNullAsEmpty: true, UnhandledUnknownAsEmpty: true})...)
+		if resp.Diagnostics.HasError() {
+			return
+		}
+		if !schedule.Name.IsNull() && !schedule.Name.IsUnknown() {
+			planScheduleName = schedule.Name.ValueString()
+		}
+	}
+	if !state.TransferSchedule.IsNull() && !state.TransferSchedule.IsUnknown() {
+		var schedule TransferSchedule
+		resp.Diagnostics.Append(state.TransferSchedule.As(ctx, &schedule, basetypes.ObjectAsOptions{UnhandledNullAsEmpty: true, UnhandledUnknownAsEmpty: true})...)
+		if resp.Diagnostics.HasError() {
+			return
+		}
+		if !schedule.Name.IsNull() && !schedule.Name.IsUnknown() {
+			stateScheduleName = schedule.Name.ValueString()
+		}
+	}
+	if planScheduleName != "" && planScheduleName != stateScheduleName {
+		body.TransferSchedule = &interfaces.TransferSchedule{Name: planScheduleName}
+	} else if scheduleSupported && transferScheduleNameNull(config.TransferSchedule) {
+		// An empty schedule is encoded as JSON null, which removes it.
+		body.TransferSchedule = &interfaces.TransferSchedule{}
 	}
 
 	stateChanging := !plan.State.Equal(state.State)
@@ -598,7 +787,7 @@ func (r *SnapmirrorResource) Update(ctx context.Context, req resource.UpdateRequ
 		}
 		deadline := time.Now().Add(transitionTimeout)
 		for {
-			restInfo, err := interfaces.GetSnapmirrorByID(errorHandler, *client, plan.ID.ValueString())
+			restInfo, err := interfaces.GetSnapmirrorByID(errorHandler, *client, plan.ID.ValueString(), scheduleSupported)
 			if err != nil {
 				return
 			}
@@ -613,7 +802,7 @@ func (r *SnapmirrorResource) Update(ctx context.Context, req resource.UpdateRequ
 		}
 	}
 
-	restInfo, err := interfaces.GetSnapmirrorByID(errorHandler, *client, plan.ID.ValueString())
+	restInfo, err := interfaces.GetSnapmirrorByID(errorHandler, *client, plan.ID.ValueString(), scheduleSupported)
 	if err != nil {
 		return
 	}
@@ -626,6 +815,24 @@ func (r *SnapmirrorResource) Update(ctx context.Context, req resource.UpdateRequ
 	}
 	if plan.DestinationEndPoint != nil && restInfo.Destination.Path != "" {
 		plan.DestinationEndPoint.Path = types.StringValue(restInfo.Destination.Path)
+	}
+	// Store the policy and schedule ONTAP is using, including a schedule that comes from the policy.
+	scheduleName, err := interfaces.SnapmirrorScheduleName(errorHandler, *client, restInfo.Policy.UUID, restInfo.TransferSchedule.Name)
+	if err != nil {
+		return
+	}
+	policyObject, scheduleObject, objectDiags := snapmirrorPolicyAndScheduleObjects(restInfo.Policy.Name, scheduleName)
+	resp.Diagnostics.Append(objectDiags...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+	if planPolicyName == "" {
+		plan.Policy = policyObject
+	}
+	if transferScheduleNameNull(config.TransferSchedule) {
+		plan.TransferSchedule = nullNameTransferScheduleObject()
+	} else if planScheduleName == "" {
+		plan.TransferSchedule = scheduleObject
 	}
 
 	tflog.Debug(ctx, fmt.Sprintf("updated a snapmirror resource: UUID=%s", plan.ID))

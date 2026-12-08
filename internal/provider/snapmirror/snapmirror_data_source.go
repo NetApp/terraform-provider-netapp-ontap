@@ -42,16 +42,17 @@ type SnapmirrorDataSource struct {
 
 // SnapmirrorDataSourceModel describes the data source data model.
 type SnapmirrorDataSourceModel struct {
-	CxProfileName types.String      `tfsdk:"cx_profile_name"`
-	Source        *Source           `tfsdk:"source"`
-	Destination   *Destination      `tfsdk:"destination"`
-	Healthy       types.Bool        `tfsdk:"healthy"`
-	Restore       types.Bool        `tfsdk:"restore"`
-	ID            types.String      `tfsdk:"id"`
-	State         types.String      `tfsdk:"state"`
-	Policy        *SnapmirrorPolicy `tfsdk:"policy"`
-	GroupType     types.String      `tfsdk:"group_type"`
-	Throttle      types.Int64       `tfsdk:"throttle"`
+	CxProfileName    types.String      `tfsdk:"cx_profile_name"`
+	Source           *Source           `tfsdk:"source"`
+	Destination      *Destination      `tfsdk:"destination"`
+	Healthy          types.Bool        `tfsdk:"healthy"`
+	Restore          types.Bool        `tfsdk:"restore"`
+	ID               types.String      `tfsdk:"id"`
+	State            types.String      `tfsdk:"state"`
+	Policy           *SnapmirrorPolicy `tfsdk:"policy"`
+	TransferSchedule *TransferSchedule `tfsdk:"transfer_schedule"`
+	GroupType        types.String      `tfsdk:"group_type"`
+	Throttle         types.Int64       `tfsdk:"throttle"`
 }
 
 // Source describes data source model
@@ -79,10 +80,9 @@ type SnapmirrorCluster struct {
 	UUID types.String `tfsdk:"uuid"`
 }
 
-// SnapmirrorPolicy describes data source model
+// SnapmirrorPolicy describes the policy reference returned with a relationship.
 type SnapmirrorPolicy struct {
-	UUID             types.String      `tfsdk:"uuid"`
-	TransferSchedule *TransferSchedule `tfsdk:"transfer_schedule"`
+	UUID types.String `tfsdk:"uuid"`
 }
 
 // Metadata returns the data source type name.
@@ -180,22 +180,22 @@ func (d *SnapmirrorDataSource) Schema(ctx context.Context, req datasource.Schema
 				Computed:            true,
 			},
 			"policy": schema.SingleNestedAttribute{
-				MarkdownDescription: "policy of the relationship",
+				MarkdownDescription: "SnapMirror policy reference for the relationship",
 				Computed:            true,
 				Attributes: map[string]schema.Attribute{
 					"uuid": schema.StringAttribute{
 						MarkdownDescription: "Policy UUID",
 						Computed:            true,
 					},
-					"transfer_schedule": schema.SingleNestedAttribute{
-						MarkdownDescription: "transfer schedule details",
+				},
+			},
+			"transfer_schedule": schema.SingleNestedAttribute{
+				MarkdownDescription: "Relationship transfer schedule. Separate from policy. Overrides the schedule on the SnapMirror policy. Requires ONTAP 9.11 or later.",
+				Computed:            true,
+				Attributes: map[string]schema.Attribute{
+					"name": schema.StringAttribute{
+						MarkdownDescription: "schedule name",
 						Computed:            true,
-						Attributes: map[string]schema.Attribute{
-							"name": schema.StringAttribute{
-								MarkdownDescription: "schedule name",
-								Computed:            true,
-							},
-						},
 					},
 				},
 			},
@@ -296,9 +296,9 @@ func (d *SnapmirrorDataSource) Read(ctx context.Context, req datasource.ReadRequ
 		data.GroupType = types.StringValue(restInfo.GroupType)
 	}
 
-	if restInfo.Policy.TransferSchedule != nil && restInfo.Policy.TransferSchedule.Name != "" {
-		data.Policy.TransferSchedule = &TransferSchedule{
-			Name: types.StringValue(restInfo.Policy.TransferSchedule.Name),
+	if restInfo.TransferSchedule.Name != "" {
+		data.TransferSchedule = &TransferSchedule{
+			Name: types.StringValue(restInfo.TransferSchedule.Name),
 		}
 	}
 

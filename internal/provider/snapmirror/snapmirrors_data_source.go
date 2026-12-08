@@ -163,22 +163,22 @@ func (d *SnapmirrorsDataSource) Schema(ctx context.Context, req datasource.Schem
 							Computed:            true,
 						},
 						"policy": schema.SingleNestedAttribute{
-							MarkdownDescription: "policy of the relationship",
+							MarkdownDescription: "SnapMirror policy reference for the relationship",
 							Computed:            true,
 							Attributes: map[string]schema.Attribute{
 								"uuid": schema.StringAttribute{
 									MarkdownDescription: "Policy UUID",
 									Computed:            true,
 								},
-								"transfer_schedule": schema.SingleNestedAttribute{
-									MarkdownDescription: "transfer schedule details",
+							},
+						},
+						"transfer_schedule": schema.SingleNestedAttribute{
+							MarkdownDescription: "Relationship transfer schedule. Separate from policy. Overrides the schedule on the SnapMirror policy. Requires ONTAP 9.11 or later.",
+							Computed:            true,
+							Attributes: map[string]schema.Attribute{
+								"name": schema.StringAttribute{
+									MarkdownDescription: "schedule name",
 									Computed:            true,
-									Attributes: map[string]schema.Attribute{
-										"name": schema.StringAttribute{
-											MarkdownDescription: "schedule name",
-											Computed:            true,
-										},
-									},
 								},
 							},
 						},
@@ -291,9 +291,9 @@ func (d *SnapmirrorsDataSource) Read(ctx context.Context, req datasource.ReadReq
 			data.Snapmirrors[index].Throttle = types.Int64Value(int64(record.Throttle))
 			data.Snapmirrors[index].GroupType = types.StringValue(record.GroupType)
 		}
-		if record.Policy.TransferSchedule != nil && record.Policy.TransferSchedule.Name != "" {
-			data.Snapmirrors[index].Policy.TransferSchedule = &TransferSchedule{
-				Name: types.StringValue(record.Policy.TransferSchedule.Name),
+		if record.TransferSchedule.Name != "" {
+			data.Snapmirrors[index].TransferSchedule = &TransferSchedule{
+				Name: types.StringValue(record.TransferSchedule.Name),
 			}
 		}
 	}

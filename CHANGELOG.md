@@ -1,3 +1,9 @@
+# 2.8.1 (2027-xx-xx)
+
+ENHANCEMENTS:
+
+- **netapp-ontap_snapmirror**: New option `transfer_schedule` added, requires ONTAP 9.11 or later. ([#764](https://github.com/NetApp/terraform-provider-netapp-ontap/issues/764))
+
 # 2.8.0 (2026-xx-xx)
 
 FEATURES:
