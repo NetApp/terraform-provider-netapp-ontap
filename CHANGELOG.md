@@ -1,4 +1,4 @@
-# 2.8.0 (2026-xx-xx)
+# 2.8.0 (2026-12-08)
 
 FEATURES:
 
@@ -29,6 +29,7 @@ BUG FIXES:
 - **netapp-ontap_cluster_peer resource**: Fixed issue with import of source details by setting the option as optional. ([#744](https://github.com/NetApp/terraform-provider-netapp-ontap/issues/744))
 - **netapp-ontap_snapshot_policy resource**: Fixed issue with importing snapshot policy name. ([#745](https://github.com/NetApp/terraform-provider-netapp-ontap/issues/745))
 - **netapp-ontap_nfs_export_policy_rule resource**: Fixed issue with omitempty of boolean values. ([#749](https://github.com/NetApp/terraform-provider-netapp-ontap/issues/749))
+- **provider**: Fixed ONTAP API calls ignoring `HTTP_PROXY`, `HTTPS_PROXY`, and `NO_PROXY`. The custom HTTP transport used for certificate validation did not set `Proxy` to `http.ProxyFromEnvironment`, so requests connected directly instead of through the configured proxy. ([#750](https://github.com/NetApp/terraform-provider-netapp-ontap/issues/750))
 
 # 2.7.1 (2026-07-30)
 
