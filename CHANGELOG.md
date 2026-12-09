@@ -1,3 +1,10 @@
+# 2.9.0 (2026-xx-xx)
+
+FEATURES:
+
+- **New Data Source:** `netapp-ontap_volume_file_metadata` ([#7](https://github.com/NetApp/terraform-provider-netapp-ontap/issues/7))
+- **New Resource:** `netapp-ontap_volume_file_clone` ([#7](https://github.com/NetApp/terraform-provider-netapp-ontap/issues/7))
+
 # 2.8.0 (2026-12-08)
 
 FEATURES:
