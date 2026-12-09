@@ -1,3 +1,10 @@
+# 2.9.0 (2026-xx-xx)
+
+FEATURES:
+
+- **New Data Source:** `netapp-ontap_disk` and `netapp-ontap_disks` ([#20](https://github.com/NetApp/terraform-provider-netapp-ontap/issues/20))
+- **New Resource:** `netapp-ontap_disk` ([#19](https://github.com/NetApp/terraform-provider-netapp-ontap/issues/19))
+
 # 2.8.0 (2026-12-08)
 
 FEATURES:
@@ -10,8 +17,6 @@ FEATURES:
 - **New Resource:** `netapp-ontap_s3_service` ([#724](https://github.com/NetApp/terraform-provider-netapp-ontap/issues/724))
 - **New Data Source:** `netapp-ontap_name_services_name_mapping` and `netapp-ontap_name_services_name_mappings` ([#725](https://github.com/NetApp/terraform-provider-netapp-ontap/issues/725))
 - **New Resource:** `netapp-ontap_name_services_name_mapping` ([#725](https://github.com/NetApp/terraform-provider-netapp-ontap/issues/725))
-- **New Data Source:** `netapp-ontap_disk` and `netapp-ontap_disks` ([#20](https://github.com/NetApp/terraform-provider-netapp-ontap/issues/20))
-- **New Resource:** `netapp-ontap_disk` ([#19](https://github.com/NetApp/terraform-provider-netapp-ontap/issues/19))
 
 ENHANCEMENTS:
 
