@@ -1,3 +1,10 @@
+# 2.8.1 (xxxx-xx-xx)
+
+FEATURES:
+
+- **New Data Source:** `netapp-ontap_fcp_service` and `netapp-ontap_fcp_services` ([#774](https://github.com/NetApp/terraform-provider-netapp-ontap/issues/774))
+- **New Resource:** `netapp-ontap_fcp_service` ([#757](https://github.com/NetApp/terraform-provider-netapp-ontap/issues/757))
+
 # 2.8.0 (2026-12-08)
 
 FEATURES:
