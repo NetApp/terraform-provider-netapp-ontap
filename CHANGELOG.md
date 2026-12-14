@@ -1,4 +1,4 @@
-# 2.8.0 (2026-xx-xx)
+# 2.8.0 (2026-12-08)
 
 FEATURES:
 
@@ -17,6 +17,7 @@ ENHANCEMENTS:
 - **netapp-ontap_quota_rule**: New options under `space` added. ([#446](https://github.com/NetApp/terraform-provider-netapp-ontap/issues/446))
 - **netapp-ontap_snapmirror**: Added support for snapmirror break and resync. ([#728](https://github.com/NetApp/terraform-provider-netapp-ontap/issues/728))
 - **netapp-ontap_volume**: New options under `snaplock` added. ([#385](https://github.com/NetApp/terraform-provider-netapp-ontap/issues/385))
+- **netapp-ontap_svm**: New parameter `web.certificate`. Requires ONTAP 9.10 or later. ([#723](https://github.com/NetApp/terraform-provider-netapp-ontap/issues/723))
 
 BUG FIXES:
 
@@ -24,7 +25,9 @@ BUG FIXES:
 - **netapp-ontap_volume resource**: Rectified validator for `analytics.state`. ([#734](https://github.com/NetApp/terraform-provider-netapp-ontap/issues/734))
 - **netapp-ontap_dns resource**: Fixed `skip_config_validation` causing persistent Terraform plan drift. ([#747](https://github.com/NetApp/terraform-provider-netapp-ontap/issues/747))
 - **netapp-ontap_cluster_peer resource**: Fixed issue with import of source details by setting the option as optional. ([#744](https://github.com/NetApp/terraform-provider-netapp-ontap/issues/744))
-- **netapp-ontap_snapshot_policy resource**: Fixed issued with importing snapshot policy name. ([#745](https://github.com/NetApp/terraform-provider-netapp-ontap/issues/745))
+- **netapp-ontap_snapshot_policy resource**: Fixed issue with importing snapshot policy name. ([#745](https://github.com/NetApp/terraform-provider-netapp-ontap/issues/745))
+- **netapp-ontap_nfs_export_policy_rule resource**: Fixed issue with omitempty of boolean values. ([#749](https://github.com/NetApp/terraform-provider-netapp-ontap/issues/749))
+- **provider**: Fixed ONTAP API calls ignoring `HTTP_PROXY`, `HTTPS_PROXY`, and `NO_PROXY`. The custom HTTP transport used for certificate validation did not set `Proxy` to `http.ProxyFromEnvironment`, so requests connected directly instead of through the configured proxy. ([#750](https://github.com/NetApp/terraform-provider-netapp-ontap/issues/750))
 
 # 2.7.1 (2026-07-30)
 
