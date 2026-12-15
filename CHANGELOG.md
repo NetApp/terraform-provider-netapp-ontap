@@ -1,3 +1,10 @@
+# 2.8.1 (2027-xx-xx)
+
+FEATURES:
+
+- **New Data Source:** `netapp-ontap_network_fc_interface` and `netapp-ontap_network_fc_interfaces` ([#773](https://github.com/NetApp/terraform-provider-netapp-ontap/issues/773))
+- **New Resource:** `netapp-ontap_network_fc_interface` ([#756](https://github.com/NetApp/terraform-provider-netapp-ontap/issues/756))
+
 # 2.8.0 (2026-12-08)
 
 FEATURES:
