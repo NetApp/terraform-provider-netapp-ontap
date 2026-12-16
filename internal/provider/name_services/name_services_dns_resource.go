@@ -11,6 +11,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/booldefault"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/boolplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/objectplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
@@ -25,6 +26,7 @@ import (
 // Ensure provider defined types fully satisfy framework interfaces
 var _ resource.Resource = &NameServicesDNSResource{}
 var _ resource.ResourceWithImportState = &NameServicesDNSResource{}
+var _ resource.ResourceWithUpgradeState = &NameServicesDNSResource{}
 
 // NewNameServicesDNSResource is a helper function to simplify the provider implementation.
 func NewNameServicesDNSResource() resource.Resource {
@@ -75,7 +77,12 @@ func (r *NameServicesDNSResource) Metadata(ctx context.Context, req resource.Met
 
 // Schema defines the schema for the resource.
 func (r *NameServicesDNSResource) Schema(ctx context.Context, req resource.SchemaRequest, resp *resource.SchemaResponse) {
-	resp.Schema = schema.Schema{
+	resp.Schema = nameServicesDNSResourceSchema()
+}
+
+func nameServicesDNSResourceSchema() schema.Schema {
+	return schema.Schema{
+		Version: 1,
 		// This description is used by the documentation generator and the language server.
 		MarkdownDescription: "NameServicesDNS resource",
 
@@ -163,6 +170,45 @@ func (r *NameServicesDNSResource) Schema(ctx context.Context, req resource.Schem
 		},
 	}
 }
+
+func nameServicesDNSResourceSchemaV0() schema.Schema {
+	priorSchema := nameServicesDNSResourceSchema()
+	priorSchema.Version = 0
+	priorSchema.Attributes["skip_config_validation"] = schema.BoolAttribute{
+		MarkdownDescription: "Indicates whether or not the validation for the specified DNS configuration is disabled. (9.9)",
+		Optional:            true,
+		Computed:            true,
+		Default:             booldefault.StaticBool(false),
+		PlanModifiers: []planmodifier.Bool{
+			boolplanmodifier.UseStateForUnknown(),
+		},
+	}
+	return priorSchema
+}
+
+// UpgradeState removes skip_config_validation values persisted by provider versions
+// before the attribute became write-only in 2.8.0 release.
+func (r *NameServicesDNSResource) UpgradeState(ctx context.Context) map[int64]resource.StateUpgrader {
+	priorSchema := nameServicesDNSResourceSchemaV0()
+
+	return map[int64]resource.StateUpgrader{
+		0: {
+			PriorSchema: &priorSchema,
+			StateUpgrader: func(ctx context.Context, req resource.UpgradeStateRequest, resp *resource.UpgradeStateResponse) {
+				var data NameServicesDNSResourceModel
+
+				resp.Diagnostics.Append(req.State.Get(ctx, &data)...)
+				if resp.Diagnostics.HasError() {
+					return
+				}
+
+				data.SkipConfigValidation = types.BoolNull()
+				resp.Diagnostics.Append(resp.State.Set(ctx, &data)...)
+			},
+		},
+	}
+}
+
 // Configure adds the provider configured client to the resource.
 func (r *NameServicesDNSResource) Configure(ctx context.Context, req resource.ConfigureRequest, resp *resource.ConfigureResponse) {
 	// Prevent panic if the provider has not been configured.
@@ -270,6 +316,7 @@ func (r *NameServicesDNSResource) Read(ctx context.Context, req resource.ReadReq
 	tflog.Debug(ctx, fmt.Sprintf("read a resource: %#v", data))
 
 	// Save data into Terraform state
+	data.SkipConfigValidation = types.BoolNull()
 	resp.Diagnostics.Append(resp.State.Set(ctx, &data)...)
 }
 
@@ -422,6 +469,7 @@ func (r *NameServicesDNSResource) Create(ctx context.Context, req resource.Creat
 	tflog.Trace(ctx, "created a resource")
 
 	// Save data into Terraform state
+	data.SkipConfigValidation = types.BoolNull()
 	resp.Diagnostics.Append(resp.State.Set(ctx, &data)...)
 }
 
@@ -444,7 +492,6 @@ func (r *NameServicesDNSResource) Update(ctx context.Context, req resource.Updat
 	if err != nil {
 		return
 	}
-
 
 	request := interfaces.NameServicesDNSGetDataModelONTAP{
 		Servers: []string{},
@@ -514,6 +561,7 @@ func (r *NameServicesDNSResource) Update(ctx context.Context, req resource.Updat
 	}
 	tflog.Trace(ctx, "updated a name_services_dns resource")
 
+	data.SkipConfigValidation = types.BoolNull()
 	resp.Diagnostics.Append(resp.State.Set(ctx, &data)...)
 }
 
