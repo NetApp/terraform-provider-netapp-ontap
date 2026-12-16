@@ -50,6 +50,11 @@ jobs:
             else
               TEST_FILE="$FILE"
             fi
+            # skip test files without TestAcc prefix in function name.
+            if [ ! -f "$TEST_FILE" ] || ! grep -q 'func TestAcc' "$TEST_FILE"; then
+              printf "Skipping non-acceptance test: %s\n" "$TEST_FILE"
+              continue
+            fi
             UPDATED_CHANGED_FILES="$UPDATED_CHANGED_FILES $TEST_FILE"
           done
           for FILE in $(echo $INTERFACE_FILES | tr ' ' '\n'); do
