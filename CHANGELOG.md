@@ -1,3 +1,9 @@
+# 2.8.1 (2026-xx-xx)
+
+BUG FIXES:
+
+- **netapp-ontap_dns**: Added automatic state migration for `skip_config_validation` values persisted by provider versions before `2.8.0`, resolving upgrade and state consistency errors.
+
 # 2.8.0 (2026-12-08)
 
 FEATURES:
